@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>GoreBox: Drop System</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { overflow: hidden; background: #000; font-family: sans-serif; user-select: none; touch-action: none; }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
+        #vignette { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle, transparent 50%, rgba(0,0,0,0.9) 150%); pointer-events: none; opacity: 0; transition: opacity 1s; z-index: 5; }
+        #death-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(50,0,0,0.95); display: none; justify-content: center; align-items: center; z-index: 100; color: white; }
+        #hp-ui { position: absolute; left: 20px; bottom: 20px; width: 200px; height: 15px; background: rgba(0,0,0,0.5); border: 2px solid #fff; pointer-events: auto; }
+        #hp-bar { width: 100%; height: 100%; background: #0f0; transition: width 0.2s; }
+        .btn { position: absolute; pointer-events: auto; background: rgba(255,255,255,0.2); border: 2px solid #fff; color: #fff; border-radius: 10px; display: flex; justify-content: center; align-items: center; font-weight: bold; }
+        #fire-btn { right: 20px; bottom: 20px; width: 90px; height: 90px; border-radius: 50%; background: rgba(200,0,0,0.4); }
+        #spawn-btn { left: 20px; top: 20px; width: 70px; height: 50px; }
+        #drive-btn { left: 50%; bottom: 30px; width: 100px; height: 60px; transform: translateX(-50%); display: none; background: rgba(255,0,0,0.6); }
+        #peace-btn { left: 20px; top: 80px; width: 110px; height: 45px; font-size: 12px; }
+        #fly-btn { left: 20px; top: 135px; width: 110px; height: 45px; font-size: 12px; }
+        #weapon-btn { left: 20px; top: 190px; width: 110px; height: 45px; font-size: 12px; }
+
+        #spawn-menu { position: absolute; left: 100px; top: 20px; display: none; pointer-events: auto; flex-direction: column; gap: 5px; }
+        #weapon-menu { position: absolute; left: 140px; top: 190px; display: none; pointer-events: auto; flex-direction: column; gap: 5px; }
+        .s-opt { background: #222; color: #fff; padding: 10px; border: 1px solid #fff; width: 150px; text-align: center; }
+
+        #joy-zone { position: absolute; left: 0; bottom: 0; width: 50%; height: 50%; pointer-events: auto; }
+        #joy-bg { position: absolute; width: 80px; height: 80px; background: rgba(255,255,255,0.1); border: 1px solid #fff; border-radius: 50%; display: none; transform: translate(-50%, -50%); }
+        #joy-stick { position: absolute; width: 30px; height: 30px; background: #fff; border-radius: 50%; left: 25px; top: 25px; }
+        #loot-msg { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); color: yellow; font-weight: bold; font-size: 20px; display: none; text-shadow: 2px 2px 0 #000; }
+
+        /* КНОПКА ЧАТА */
+        #chat-bubble-btn {
+            position: absolute;
+            right: 20px;
+            top: 20px;
+            width: 42px;
+            height: 42px;
+            background: rgba(0,0,0,0.55);
+            border: 2px solid rgba(255,255,255,0.4);
+            border-radius: 50%;
+            pointer-events: auto;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 20px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        #chat-bubble-btn:active { background: rgba(255,255,255,0.15); }
+
+        /* ПОПАП ЧАТА */
+        #chat-popup {
+            position: absolute;
+            right: 20px;
+            top: 70px;
+            width: 240px;
+            background: rgba(0,0,0,0.82);
+            border: 1px solid rgba(255,255,255,0.25);
+            border-radius: 10px;
+            padding: 8px;
+            pointer-events: auto;
+            display: none;
+            flex-direction: column;
+            gap: 6px;
+            z-index: 50;
+        }
+        #chat-log {
+            height: 100px;
+            overflow-y: auto;
+            font-size: 11px;
+            color: #ddd;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            padding-right: 2px;
+        }
+        #chat-log::-webkit-scrollbar { width: 3px; }
+        #chat-log::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 2px; }
+        .chat-msg { line-height: 1.4; }
+        .chat-msg.system { color: #999; font-style: italic; }
+        .chat-msg.player { color: #fff; }
+        .chat-msg.secret { color: gold; font-weight: bold; text-shadow: 0 0 5px gold; }
+        .chat-msg.troll { color: #ff3333; font-weight: bold; }
+        #chat-input-row { display: flex; gap: 5px; }
+        #chat-input {
+            flex: 1;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,255,255,0.3);
+            border-radius: 6px;
+            color: #fff;
+            font-size: 12px;
+            padding: 6px 8px;
+            outline: none;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+        #chat-input::placeholder { color: rgba(255,255,255,0.35); }
+        #chat-send {
+            background: rgba(255,255,255,0.15);
+            border: 1px solid rgba(255,255,255,0.3);
+            color: #fff;
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 13px;
+            cursor: pointer;
+            pointer-events: auto;
+        }
+        #chat-send:active { background: rgba(255,255,255,0.3); }
+
+        /* СЕКРЕТ */
+        @keyframes secretPulse {
+            0%,100% { box-shadow: 0 0 20px gold, 0 0 60px gold; border-color: gold; }
+            50% { box-shadow: 0 0 40px #ff0, 0 0 100px #ff0; border-color: #ff0; }
+        }
+        @keyframes popUp {
+            from { transform: scale(0.5); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        #secret-overlay {
+            position: fixed; top:0; left:0; width:100%; height:100%;
+            background: rgba(0,0,0,0.92);
+            display: none; justify-content: center; align-items: center;
+            z-index: 9999; color:#fff; text-align:center; font-family:sans-serif;
+        }
+        .secret-box {
+            border: 4px solid gold; border-radius: 16px; padding: 36px 40px; max-width: 380px;
+            animation: popUp 0.6s cubic-bezier(0.175,0.885,0.32,1.275), secretPulse 2s 0.6s infinite;
+            background: #0a0a0a;
+        }
+        .secret-box h2 { color: gold; font-size: 24px; margin-bottom: 14px; text-shadow: 0 0 12px gold; }
+        .secret-box p { font-size: 13px; color: #ccc; line-height: 1.6; margin-bottom: 22px; }
+        .secret-box button { background: gold; color: #000; border: none; padding: 10px 24px; font-weight: bold; font-size: 14px; border-radius: 8px; cursor: pointer; }
+
+        /* ЗОМБИ-ЗРЕНИЕ */
+        #zombie-vision {
+            position: fixed; top:0; left:0; width:100%; height:100%;
+            pointer-events: none; z-index: 6;
+            display: none;
+            background: radial-gradient(ellipse at center, transparent 30%, rgba(80,0,0,0.55) 100%);
+            mix-blend-mode: multiply;
+        }
+        #zombie-vision::after {
+            content: '';
+            position: absolute; top:0; left:0; width:100%; height:100%;
+            background: repeating-linear-gradient(0deg, rgba(0,0,0,0.04) 0px, rgba(0,0,0,0.04) 1px, transparent 1px, transparent 3px);
+        }
+        body.zombie-mode canvas {
+            filter: saturate(0.2) sepia(0.6) hue-rotate(300deg) brightness(0.75) contrast(1.3);
+        }
+        @keyframes zombiePulse {
+            0%,100% { box-shadow: 0 0 20px #8b0000, 0 0 60px #8b0000; border-color: #cc0000; }
+            50% { box-shadow: 0 0 40px #ff2222, 0 0 100px #ff2222; border-color: #ff2222; }
+        }
+        #zombie-overlay {
+            position: fixed; top:0; left:0; width:100%; height:100%;
+            background: rgba(10,0,0,0.95);
+            display: none; justify-content: center; align-items: center;
+            z-index: 9999; color:#fff; text-align:center; font-family:sans-serif;
+        }
+        .zombie-box {
+            border: 4px solid #cc0000; border-radius: 16px; padding: 36px 40px; max-width: 380px;
+            animation: popUp 0.6s cubic-bezier(0.175,0.885,0.32,1.275), zombiePulse 2s 0.6s infinite;
+            background: #0d0000;
+        }
+        .zombie-box h2 { color: #ff3333; font-size: 24px; margin-bottom: 14px; text-shadow: 0 0 12px #ff0000; }
+        .zombie-box p { font-size: 13px; color: #ccc; line-height: 1.6; margin-bottom: 22px; }
+        .zombie-box button { background: #cc0000; color: #fff; border: none; padding: 10px 24px; font-weight: bold; font-size: 14px; border-radius: 8px; cursor: pointer; }
+        #zombie-hud {
+            position: absolute; left: 50%; top: 20px; transform: translateX(-50%);
+            color: #ff3333; font-size: 13px; font-weight: bold; letter-spacing: 2px;
+            text-shadow: 0 0 8px #ff0000; pointer-events: none; display: none;
+            text-transform: uppercase;
+        }
+
+        /* БОСС-ЗРЕНИЕ */
+        #boss-vision {
+            position: fixed; top:0; left:0; width:100%; height:100%;
+            pointer-events: none; z-index: 6;
+            display: none;
+            background: radial-gradient(ellipse at center, rgba(80,40,0,0.12) 0%, rgba(20,0,0,0.7) 100%);
+            mix-blend-mode: multiply;
+        }
+        #boss-vision::after {
+            content: '';
+            position: absolute; top:0; left:0; width:100%; height:100%;
+            background: repeating-linear-gradient(0deg, rgba(180,100,0,0.025) 0px, rgba(180,100,0,0.025) 1px, transparent 1px, transparent 5px);
+        }
+        body.boss-mode canvas {
+            filter: saturate(0.5) sepia(0.4) brightness(0.8) contrast(1.4);
+        }
+        @keyframes bossPulse {
+            0%,100% { box-shadow: 0 0 20px #7a5000, 0 0 60px #aa6600; border-color: #aa7700; }
+            50% { box-shadow: 0 0 50px #ffaa00, 0 0 120px #cc8800; border-color: #ffcc00; }
+        }
+        @keyframes bossOrb {
+            0%   { box-shadow: 0 0 8px #ffaa00, 0 0 20px #ff6600; }
+            50%  { box-shadow: 0 0 20px #ffdd00, 0 0 50px #ffaa00; }
+            100% { box-shadow: 0 0 8px #ffaa00, 0 0 20px #ff6600; }
+        }
+        #boss-overlay {
+            position: fixed; top:0; left:0; width:100%; height:100%;
+            background: rgba(10,5,0,0.97);
+            display: none; justify-content: center; align-items: center;
+            z-index: 9999; color:#fff; text-align:center; font-family:sans-serif;
+        }
+        .boss-box {
+            border: 4px solid #aa7700; border-radius: 16px; padding: 36px 40px; max-width: 380px;
+            animation: popUp 0.6s cubic-bezier(0.175,0.885,0.32,1.275), bossPulse 2s 0.6s infinite;
+            background: #0f0800;
+        }
+        .boss-box h2 { color: #ffcc00; font-size: 24px; margin-bottom: 14px; text-shadow: 0 0 14px #ff8800; }
+        .boss-box p { font-size: 13px; color: #ccc; line-height: 1.6; margin-bottom: 22px; }
+        .boss-box button { background: #aa6600; color: #fff; border: none; padding: 10px 24px; font-weight: bold; font-size: 14px; border-radius: 8px; cursor: pointer; }
+        #boss-hud {
+            position: absolute; left: 50%; top: 45px; transform: translateX(-50%);
+            color: #ffcc00; font-size: 13px; font-weight: bold; letter-spacing: 2px;
+            text-shadow: 0 0 10px #ff8800; pointer-events: none; display: none;
+            text-transform: uppercase;
+        }
+        #impulse-cooldown {
+            position: absolute; right: 125px; bottom: 28px;
+            width: 50px; height: 50px; border-radius: 50%;
+            border: 3px solid #ffcc00; background: rgba(180,100,0,0.35);
+            color: #ffcc00; font-size: 10px; font-weight: bold;
+            display: none; justify-content: center; align-items: center;
+            text-align: center; pointer-events: none;
+            animation: bossOrb 1.5s infinite;
+            text-shadow: 0 0 6px #ff8800;
+        }
+    </style>
+</head>
+<body>
+
+<div id="vignette"></div>
+<div id="death-screen"><h1>ВЫ ПОГИБЛИ</h1></div>
+
+<div id="zombie-vision"></div>
+<div id="boss-vision"></div>
+
+<div id="boss-overlay">
+    <div class="boss-box">
+        <h2>👑 ДЛС: БОСС 👑</h2>
+        <p>Власть абсолютна.<br><br>
+        Твой HP утроен. Скорость увеличена.<br>
+        Все тебя боятся — полиция атакует сразу.<br><br>
+        <b style="color:#ffcc00">Ты — финальный враг этого мира.</b></p>
+        <button onclick="closeBossOverlay()">ПРИНЯТЬ ВЛАСТЬ</button>
+    </div>
+</div>
+
+<div id="zombie-overlay">
+    <div class="zombie-box">
+        <h2>🧟 ДЛС: ЗОМБИ 🧟</h2>
+        <p>Ты стал одним из них.<br><br>
+        Зрение изменилось. Мир теперь другой.<br>
+        Зомби тебя не тронут — ты свой.<br><br>
+        <b style="color:#ff4444">Укуси всех. Распространи заразу.</b></p>
+        <button onclick="closeZombieOverlay()">Я ГОТОВ</button>
+    </div>
+</div>
+
+<div id="secret-overlay">
+    <div class="secret-box">
+        <h2>☠️ СЕКРЕТНЫЙ КОД ☠️</h2>
+        <p>Ты нашёл то, чего не должен был найти.<br><br>
+        <b style="color:#ff4444">💥 БАЗУКА разблокирована!</b><br><br>
+        Ни одной подсказки не существовало. Ты сам дошёл до этого.</p>
+        <button onclick="closeSecret()">ПРИНЯТЬ СИЛУ</button>
+    </div>
+</div>
+
+<div id="ui">
+    <div id="hp-ui"><div id="hp-bar"></div></div>
+    <div id="fire-btn" class="btn">ОГОНЬ</div>
+    <div id="spawn-btn" class="btn">BOX</div>
+    <div id="drive-btn" class="btn">РУЛЬ</div>
+    <div id="peace-btn" class="btn">ИГНОР: ВЫКЛ</div>
+    <div id="fly-btn" class="btn">ПОЛЁТ: ВЫКЛ</div>
+    <div id="weapon-btn" class="btn">ОРУЖИЕ</div>
+    <div id="loot-msg">ПОДОБРАНО</div>
+    <div id="zombie-hud">🧟 РЕЖИМ ЗОМБИ АКТИВЕН</div>
+    <div id="impulse-cooldown">ИМПУЛЬС</div>
+    <div id="boss-hud">👑 РЕЖИМ БОССА АКТИВЕН</div>
+
+    <div id="chat-bubble-btn" title="Чат">💬</div>
+
+    <div id="chat-popup">
+        <div id="chat-log">
+            <div class="chat-msg system">Добро пожаловать в GoreBox.</div>
+        </div>
+        <div id="chat-input-row">
+            <input id="chat-input" type="text" maxlength="64" placeholder="Написать...">
+            <button id="chat-send">▶</button>
+        </div>
+    </div>
+
+    <div id="spawn-menu">
+        <div class="s-opt" onclick="spawn('police')">Полицейский</div>
+        <div class="s-opt" onclick="spawn('car')">Красная Машина</div>
+        <div class="s-opt" onclick="spawn('zombie')">Зомби</div>
+        <div class="s-opt" onclick="spawn('npc')">Мирный</div>
+    </div>
+    <div id="weapon-menu">
+        <div class="s-opt" onclick="switchWeapon('pistol')">Пистолет</div>
+        <div class="s-opt" onclick="switchWeapon('shotgun')">Дробовик</div>
+        <div class="s-opt" onclick="switchWeapon('rifle')">Автомат</div>
+        <div class="s-opt" id="flamethrower-opt" style="display:none;" onclick="switchWeapon('flamethrower')">Огнемёт</div>
+        <div class="s-opt" id="bazooka-opt" style="display:none; border-color:#ff3333; color:#ff3333;" onclick="switchWeapon('bazooka')">💥 Базука</div>
+    </div>
+    <div id="joy-zone"><div id="joy-bg"><div id="joy-stick"></div></div></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+    let scene, camera, renderer, playerHP = 100;
+    let yaw = 0, pitch = 0, moveF = 0, moveR = 0;
+    let isPeace = false, isWanted = false, isFly = false, inCar = null;
+    let hasFlamethrower = false, hasBazooka = false;
+    let playerGun, gunMuzzleFlash;
+    let currentWeapon = 'pistol';
+    let zombieKills = 0;
+    const droppedItems = [], npcs = [], projectiles = [], blood = [], cars = [], explosions = [];
+
+    const SECRET_CMD = '/Irtt.Allk,he';
+    const BOSS_CMD = 'RttestBSIor';
+    const ZOMBIE_CMD = 'HorsannAFA';
+    let chatOpen = false;
+    let isZombieMode = false;
+    let isBossMode = false;
+
+    // Переменная блокировки оружия для троллинга
+    let weaponBlockedUntil = 0;
+
+    function chatLog(text, cls = 'system') {
+        const log = document.getElementById('chat-log');
+        const div = document.createElement('div');
+        div.className = 'chat-msg ' + cls;
+        div.textContent = text;
+        log.appendChild(div);
+        log.scrollTop = log.scrollHeight;
+    }
+
+    function sendChat() {
+        const input = document.getElementById('chat-input');
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = '';
+
+        chatLog('> ' + text, 'player');
+
+        // ТРОЛЛИНГ КОМАНДА ДЛЯ НАКАЗАНИЯ ХАЛЯВЩИКОВ
+        if (text === '/Базука') {
+            setTimeout(() => {
+                chatLog('⚠️ Ошибочка! Думал, всё будет так просто?', 'troll');
+                chatLog('Секретный код нужно заслужить. За попытку считерить ты временно лишаешься пушек. Ближайшие 5 минут твоё оружие — только кулаки! Ах да, лови гостей! 🧟💥', 'troll');
+                
+                // Блокируем оружие на 5 минут
+                weaponBlockedUntil = Date.now() + (5 * 60 * 1000); 
+                currentWeapon = 'fists';
+                updatePlayerWeapon();
+                document.getElementById('fire-btn').innerText = '👊';
+
+                // Спавним 10 зомби толпой вокруг игрока
+                for (let i = 0; i < 10; i++) {
+                    const angle = (Math.PI * 2 / 10) * i;
+                    const radius = 6 + Math.random() * 3;
+                    const zX = camera.position.x + Math.sin(angle) * radius;
+                    const zZ = camera.position.z + Math.cos(angle) * radius;
+                    
+                    const g = new THREE.Group();
+                    const bodyMat = new THREE.MeshStandardMaterial({color:0x224422});
+                    const headMat = new THREE.MeshStandardMaterial({color:0xffccaa});
+                    const body = new THREE.Mesh(new THREE.BoxGeometry(0.6,1.2,0.4),bodyMat);
+                    const head = new THREE.Mesh(new THREE.BoxGeometry(0.4,0.4,0.4),headMat);
+                    head.position.y=0.8; g.add(body,head);
+                    g.position.set(zX, 0.6, zZ);
+                    
+                    npcs.push({mesh:g, type:'zombie', hp:100, dead:false, timer:0, s:1, flash:null, vy:0, vx:0, vz:0});
+                    scene.add(g);
+                }
+            }, 300);
+            return;
+        }
+
+        if (text === '/отменить' || text === '/Отменить' || text.toLowerCase() === '/отменить') {
+            cancelAllEffects();
+            return;
+        }
+
+        if (text === BOSS_CMD) {
+            setTimeout(() => chatLog('...', 'system'), 300);
+            setTimeout(() => chatLog('Сила нарастает...', 'system'), 700);
+            setTimeout(() => activateBoss(), 1200);
+            return;
+        }
+
+        if (text === ZOMBIE_CMD) {
+            setTimeout(() => chatLog('...', 'system'), 300);
+            setTimeout(() => chatLog('Что-то меняется...', 'system'), 700);
+            setTimeout(() => activateZombie(), 1200);
+            return;
+        }
+
+        if (text === SECRET_CMD) {
+            setTimeout(() => chatLog('...', 'system'), 400);
+            setTimeout(() => activateSecret(), 1000);
+            return;
+        }
+
+        const lower = text.toLowerCase();
+        let reply;
+        if (lower.includes('привет') || lower.includes('hello') || lower.includes('hi'))
+            reply = 'Системный голос: Ты здесь не один.';
+        else if (lower.includes('помощь') || lower.includes('help'))
+            reply = 'Нет помощи. Только хаос.';
+        else if (lower.includes('бог') || lower.includes('god'))
+            reply = 'Боги не отвечают на запросы.';
+        else if (lower.startsWith('/'))
+            reply = 'Неизвестная команда.';
+        else {
+            const replies = ['Никто не слышит тебя здесь.','Сигнал потерян.','...','Этот мир не отвечает.','Шум. Только шум.'];
+            reply = replies[Math.floor(Math.random() * replies.length)];
+        }
+        setTimeout(() => chatLog(reply, 'system'), 350);
+    }
+
+    function cancelAllEffects() {
+        let cancelled = [];
+
+        // Отменить босс-режим
+        if (isBossMode) {
+            isBossMode = false;
+            playerHP = Math.min(100, playerHP);
+            document.getElementById('hp-bar').style.background = '#0f0';
+            document.getElementById('hp-ui').style.borderColor = '#fff';
+            document.getElementById('boss-vision').style.display = 'none';
+            document.getElementById('boss-hud').style.display = 'none';
+            document.getElementById('boss-overlay').style.display = 'none';
+            document.getElementById('impulse-cooldown').style.display = 'none';
+            document.body.classList.remove('boss-mode');
+            document.getElementById('vignette').style.background = 'radial-gradient(circle, transparent 50%, rgba(0,0,0,0.9) 150%)';
+            // Remove minion tint from all controlled NPCs
+            npcs.forEach(n => { if(n.isMinion) { n.isMinion = false; } });
+            cancelled.push('👑 Режим Босса');
+        }
+
+        // Отменить зомби-режим
+        if (isZombieMode) {
+            isZombieMode = false;
+            document.getElementById('zombie-vision').style.display = 'none';
+            document.getElementById('zombie-hud').style.display = 'none';
+            document.getElementById('zombie-overlay').style.display = 'none';
+            document.body.classList.remove('zombie-mode');
+            document.getElementById('weapon-btn').style.display = 'block';
+            document.getElementById('fire-btn').innerText = 'ОГОНЬ';
+            currentWeapon = 'pistol';
+            updatePlayerWeapon();
+            cancelled.push('🧟 Зомби-режим');
+        }
+
+        // Снять блокировку оружия
+        if (Date.now() < weaponBlockedUntil) {
+            weaponBlockedUntil = 0;
+            currentWeapon = 'pistol';
+            updatePlayerWeapon();
+            document.getElementById('fire-btn').innerText = 'ОГОНЬ';
+            cancelled.push('🔓 Блокировка оружия');
+        }
+
+        // Убрать розыск
+        if (isWanted) {
+            isWanted = false;
+            document.getElementById('vignette').style.opacity = 0;
+            cancelled.push('🚔 Розыск');
+        }
+
+        // Восстановить HP
+        if (playerHP < 100) {
+            playerHP = 100;
+            cancelled.push('❤️ HP восстановлен');
+        }
+
+        if (cancelled.length > 0) {
+            chatLog('✅ Отменено: ' + cancelled.join(', '), 'secret');
+        } else {
+            chatLog('Нечего отменять.', 'system');
+        }
+    }
+
+    let impulseReady = true;
+    let impulseTimer = 0;
+
+    function activateBoss() {
+        if(isBossMode) return;
+        isBossMode = true;
+        playerHP = Math.min(300, playerHP * 3);
+        document.getElementById('hp-bar').style.background = 'linear-gradient(90deg,#aa6600,#ffcc00)';
+        document.getElementById('hp-ui').style.borderColor = '#ffcc00';
+        document.getElementById('boss-overlay').style.display = 'flex';
+        document.getElementById('boss-vision').style.display = 'block';
+        document.getElementById('boss-hud').style.display = 'block';
+        document.getElementById('impulse-cooldown').style.display = 'flex';
+        document.body.classList.add('boss-mode');
+        chatLog('👑 РЕЖИМ БОССА АКТИВЕН', 'secret');
+        chatLog('⚡ Нажми ОГОНЬ — выстрели ИМПУЛЬСОМ подчинения', 'secret');
+        isWanted = true;
+        document.getElementById('vignette').style.opacity = 1;
+        document.getElementById('vignette').style.background = 'radial-gradient(circle, transparent 50%, rgba(40,15,0,0.85) 150%)';
+    }
+
+    function closeBossOverlay() {
+        document.getElementById('boss-overlay').style.display = 'none';
+    }
+
+    function activateSecret() {
+        if(Date.now() < weaponBlockedUntil) {
+            chatLog('Наказание ещё действует! Ты не можешь активировать коды.', 'troll');
+            return;
+        }
+        hasBazooka = true;
+        document.getElementById('bazooka-opt').style.display = 'block';
+        document.getElementById('secret-overlay').style.display = 'flex';
+        chatLog('!!! КОД ПРИНЯТ !!!', 'secret');
+    }
+
+    function closeSecret() {
+        document.getElementById('secret-overlay').style.display = 'none';
+    }
+
+    function activateZombie() {
+        isZombieMode = true;
+        document.getElementById('zombie-overlay').style.display = 'flex';
+        document.getElementById('zombie-vision').style.display = 'block';
+        document.getElementById('zombie-hud').style.display = 'block';
+        document.body.classList.add('zombie-mode');
+        chatLog('🧟 ЗОМБИ-РЕЖИМ АКТИВЕН', 'secret');
+        currentWeapon = 'fists';
+        updatePlayerWeapon();
+        document.getElementById('weapon-btn').style.display = 'none';
+        document.getElementById('weapon-menu').style.display = 'none';
+        document.getElementById('fire-btn').innerText = '👊';
+    }
+
+    function closeZombieOverlay() {
+        document.getElementById('zombie-overlay').style.display = 'none';
+    }
+
+    function toggleChat() {
+        chatOpen = !chatOpen;
+        const popup = document.getElementById('chat-popup');
+        popup.style.display = chatOpen ? 'flex' : 'none';
+        if (chatOpen) {
+            setTimeout(() => document.getElementById('chat-input').focus(), 50);
+        }
+    }
+
+    window.onload = function() {
+        init();
+
+        document.getElementById('chat-bubble-btn').addEventListener('click', toggleChat);
+
+        document.getElementById('chat-send').addEventListener('click', function(e) {
+            e.stopPropagation();
+            sendChat();
+        });
+
+        document.getElementById('chat-input').addEventListener('keydown', function(e) {
+            e.stopPropagation();
+            if (e.key === 'Enter') sendChat();
+        });
+
+        document.addEventListener('click', function(e) {
+            const popup = document.getElementById('chat-popup');
+            const btn = document.getElementById('chat-bubble-btn');
+            if (chatOpen && !popup.contains(e.target) && e.target !== btn) {
+                chatOpen = false;
+                popup.style.display = 'none';
+            }
+        });
+    };
+
+    function init() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 1.7, 5);
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.body.appendChild(renderer.domElement);
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.2));
+        const gr = new THREE.Mesh(new THREE.PlaneGeometry(2000,2000), new THREE.MeshStandardMaterial({color:0x1a2e1a}));
+        gr.rotation.x = -Math.PI/2; scene.add(gr);
+        for(let i=0;i<60;i++){
+            const tx=(Math.random()-0.5)*400, tz=(Math.random()-0.5)*400;
+            if(Math.abs(tx)<10&&Math.abs(tz)<10) continue;
+            const t=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.3,2),new THREE.MeshStandardMaterial({color:0x4d2d1a}));
+            const l=new THREE.Mesh(new THREE.ConeGeometry(1.2,3,6),new THREE.MeshStandardMaterial({color:0x1a331a}));
+            t.position.set(tx,1,tz); l.position.set(tx,3,tz); scene.add(t,l);
+        }
+        scene.add(camera);
+        updatePlayerWeapon();
+        window.addEventListener('resize', onWindowResize);
+        setupControls();
+        animate();
+    }
+
+    function onWindowResize() {
+        camera.aspect = window.innerWidth/window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function createWeaponMesh(type) {
+        const g = new THREE.Group();
+        if(type==='fists'){
+            const fist=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.18,0.18),new THREE.MeshStandardMaterial({color:0xffccaa}));
+            fist.position.set(0,0,-0.05);
+            const knuckles=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.08,0.06),new THREE.MeshStandardMaterial({color:0xeeaa88}));
+            knuckles.position.set(0,0.05,-0.12);
+            g.add(fist,knuckles);
+        } else if(type==='pistol'){
+            g.add(new THREE.Mesh(new THREE.BoxGeometry(0.1,0.15,0.4),new THREE.MeshStandardMaterial({color:0x111})));
+        } else if(type==='shotgun'){
+            const b=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.14,0.55),new THREE.MeshStandardMaterial({color:0x331100}));
+            const br=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.65),new THREE.MeshStandardMaterial({color:0x111}));
+            br.rotation.x=Math.PI/2; br.position.z=-0.4; g.add(b,br);
+        } else if(type==='rifle'){
+            const b=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.12,0.7),new THREE.MeshStandardMaterial({color:0x222}));
+            const br=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.5),new THREE.MeshStandardMaterial({color:0x111}));
+            br.rotation.x=Math.PI/2; br.position.z=-0.55; g.add(b,br);
+        } else if(type==='flamethrower'){
+            const b=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.3,0.6),new THREE.MeshStandardMaterial({color:0x222}));
+            const br=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,1),new THREE.MeshStandardMaterial({color:0x111}));
+            br.rotation.x=Math.PI/2; br.position.z=-0.6;
+            const tk=new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.15,0.4),new THREE.MeshStandardMaterial({color:0xaa0000}));
+            tk.position.y=-0.3; g.add(b,br,tk);
+        } else if(type==='bazooka'){
+            const tube=new THREE.Mesh(new THREE.CylinderGeometry(0.14,0.14,1.4),new THREE.MeshStandardMaterial({color:0x2e4a2e}));
+            tube.rotation.x=Math.PI/2;
+            const sh=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.4,0.04),new THREE.MeshStandardMaterial({color:0x1a1a1a}));
+            sh.position.set(-0.2,0,-0.2); g.add(tube,sh);
+        }
+        return g;
+    }
+
+    function updatePlayerWeapon() {
+        if(playerGun) camera.remove(playerGun);
+        playerGun = createWeaponMesh(currentWeapon);
+        playerGun.position.set(0.35,-0.25,-0.5);
+        gunMuzzleFlash = new THREE.Mesh(new THREE.SphereGeometry(0.08),new THREE.MeshBasicMaterial({color:0xffff00}));
+        gunMuzzleFlash.position.set(0,0,currentWeapon==='pistol'?-0.3:(currentWeapon==='bazooka'?-1.0:-1.2));
+        gunMuzzleFlash.visible=false;
+        playerGun.add(gunMuzzleFlash);
+        camera.add(playerGun);
+    }
+
+    function spawn(type) {
+        // Ignore camera pitch — always spawn at ground level in front of player
+        const flatDir=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).normalize();
+        const pos=camera.position.clone().add(flatDir.multiplyScalar(6));
+        if(type==='car'){
+            const car=new THREE.Group();
+            const body=new THREE.Mesh(new THREE.BoxGeometry(2,0.7,4),new THREE.MeshStandardMaterial({color:0xbb0000}));
+            const roof=new THREE.Mesh(new THREE.BoxGeometry(1.6,0.6,2),new THREE.MeshStandardMaterial({color:0xbb0000}));
+            roof.position.set(0,0.6,0.2);
+            for(let i=0;i<4;i++){
+                const w=new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.4,0.3),new THREE.MeshStandardMaterial({color:0x111}));
+                w.rotation.z=Math.PI/2; w.position.set(i%2?1:-1,-0.2,i<2?1.3:-1.3); car.add(w);
+            }
+            car.add(body,roof); car.position.set(pos.x,0.5,pos.z);
+            car.rotation.y=yaw; cars.push(car); scene.add(car);
+        } else {
+            const g=new THREE.Group();
+            let size=1.0;
+            let col = type==='police'?0x000033:type==='zombie'?0x224422:0x777777;
+            const bodyMat=new THREE.MeshStandardMaterial({color:col});
+            const headMat=new THREE.MeshStandardMaterial({color:0xffccaa});
+            const body=new THREE.Mesh(new THREE.BoxGeometry(0.6,1.2,0.4),bodyMat);
+            const head=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.4,0.4),headMat);
+            head.position.y=0.8; g.add(body,head);
+            let fl=null;
+            if(type==='police'){
+                const cap=new THREE.Mesh(new THREE.BoxGeometry(0.45,0.15,0.45),new THREE.MeshStandardMaterial({color:0x000066}));
+                cap.position.y=1.05; g.add(cap);
+                fl=new THREE.Mesh(new THREE.SphereGeometry(0.15),new THREE.MeshBasicMaterial({color:0xffff00}));
+                fl.position.set(0.4,0.4,-0.6); fl.visible=false; g.add(fl);
+                g.add(createWeaponMesh('pistol'));
+            }
+            g.scale.set(size,size,size);
+            g.position.set(pos.x, 0.6*size, pos.z); // always on ground
+            g.rotation.y=Math.atan2(camera.position.x-pos.x,camera.position.z-pos.z)+Math.PI;
+            npcs.push({mesh:g,type,hp:type==='police'?150:100,dead:false,timer:0,s:size,flash:fl,vy:0,vx:0,vz:0});
+            scene.add(g);
+        }
+        document.getElementById('spawn-menu').style.display='none';
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        if(playerHP<=0) return;
+        if(inCar){
+            inCar.rotation.y=yaw;
+            inCar.position.add(new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).multiplyScalar(moveF*0.4));
+            camera.position.copy(inCar.position); camera.position.y+=1.2;
+        } else {
+            camera.rotation.set(pitch,yaw,0,'YXZ');
+            const dir=new THREE.Vector3(); camera.getWorldDirection(dir);
+            const side=new THREE.Vector3().crossVectors(camera.up,dir).normalize();
+            if(isFly){
+                camera.position.add(dir.multiplyScalar(moveF*0.3));
+                camera.position.add(side.multiplyScalar(-moveR*0.3));
+            } else {
+                const spd = isBossMode ? 0.32 : 0.18;
+                camera.position.add(new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).multiplyScalar(moveF*spd));
+                camera.position.add(new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw)).multiplyScalar(moveR*spd));
+                camera.position.y=1.7;
+            }
+            document.getElementById('drive-btn').style.display=cars.find(c=>c.position.distanceTo(camera.position)<5)?'flex':'none';
+        }
+
+        // Автоматически переключаем на кулаки, если работает наказание
+        if(Date.now() < weaponBlockedUntil && currentWeapon !== 'fists') {
+            currentWeapon = 'fists';
+            updatePlayerWeapon();
+            document.getElementById('fire-btn').innerText = '👊';
+        }
+
+        droppedItems.forEach((item,index)=>{
+            if(Date.now() < weaponBlockedUntil) return; // Нельзя подбирать пушки во время бана
+            if(!isZombieMode && camera.position.distanceTo(item.mesh.position)<2.5){
+                currentWeapon=item.type;
+                if(item.type==='flamethrower'){ hasFlamethrower=true; document.getElementById('flamethrower-opt').style.display='block'; }
+                updatePlayerWeapon(); scene.remove(item.mesh); droppedItems.splice(index,1);
+                const msg=document.getElementById('loot-msg');
+                msg.innerText="ПОДОБРАНО: "+(item.type==='flamethrower'?'ОГНЕМЁТ':item.type==='shotgun'?'ДРОБОВИК':item.type==='rifle'?'АВТОМАТ':'ПИСТОЛЕТ');
+                msg.style.display='block'; setTimeout(()=>msg.style.display='none',2000);
+            }
+        });
+
+        npcs.forEach(n=>{
+            const floor=n.dead ? 0.3*n.s : 0.6*n.s;
+            if(n.vy||n.vx||n.vz){
+                n.vy-=0.018;
+                n.mesh.position.x+=n.vx;
+                n.mesh.position.y+=n.vy;
+                n.mesh.position.z+=n.vz;
+                n.vx*=0.88;n.vz*=0.88;
+            }
+            if(n.mesh.position.y<=floor){n.mesh.position.y=floor;n.vy=0;n.vx=0;n.vz=0;}
+        });
+
+        npcs.forEach(n=>{
+            if(n.dead) return;
+            n.mesh.scale.set(n.s,n.s,n.s);
+
+            // MINION behaviour — attacks nearest non-minion NPC, heals boss
+            if(n.isMinion){
+                let nearTarget=null, nearDist=20;
+                npcs.forEach(o=>{
+                    if(!o.dead && !o.isMinion){
+                        const d=n.mesh.position.distanceTo(o.mesh.position);
+                        if(d<nearDist){nearTarget=o;nearDist=d;}
+                    }
+                });
+                if(nearTarget){
+                    n.mesh.rotation.y=Math.atan2(nearTarget.mesh.position.x-n.mesh.position.x, nearTarget.mesh.position.z-n.mesh.position.z)+Math.PI;
+                    if(nearDist>2){
+                        const step=new THREE.Vector3(-Math.sin(n.mesh.rotation.y),0,-Math.cos(n.mesh.rotation.y)).multiplyScalar(0.1);
+                        n.mesh.position.add(step);
+                    } else if(Date.now()>n.timer){
+                        nearTarget.hp-=20; createBlood(nearTarget.mesh.position,3,0xffaa00);
+                        if(nearTarget.hp<=0){ killNPC(nearTarget); playerHP=Math.min(300,playerHP+8); }
+                        n.timer=Date.now()+400;
+                    }
+                } else {
+                    // No enemies nearby — slowly walk toward player and heal
+                    const dp=n.mesh.position.distanceTo(camera.position);
+                    if(dp>3){
+                        n.mesh.rotation.y=Math.atan2(camera.position.x-n.mesh.position.x,camera.position.z-n.mesh.position.z)+Math.PI;
+                        const step=new THREE.Vector3(-Math.sin(n.mesh.rotation.y),0,-Math.cos(n.mesh.rotation.y)).multiplyScalar(0.05);
+                        n.mesh.position.add(step);
+                    } else if(Date.now()>n.timer){
+                        playerHP=Math.min(300,playerHP+2); n.timer=Date.now()+1000;
+                    }
+                }
+                return;
+            }
+
+            let target=null;
+
+            if(n.type==='police'){
+                let cd=null,cdist=40;
+                npcs.forEach(o=>{if(!o.dead&&o.type==='zombie'){const d=n.mesh.position.distanceTo(o.mesh.position);if(d<cdist){cd=o;cdist=d;}}});
+                if(isZombieMode&&!isPeace) target=camera.position;
+                else if(cd) target=cd.mesh.position;
+                else if(isWanted&&!isPeace) target=camera.position;
+            } else if(n.type==='zombie'){
+                if(!isPeace && !isZombieMode) {
+                    target = camera.position;
+                } else {
+                    let cv=null, cdist=60;
+                    npcs.forEach(o=>{
+                        if(!o.dead && o.type!=='zombie'){
+                            const d=n.mesh.position.distanceTo(o.mesh.position);
+                            if(d<cdist){cv=o; cdist=d;}
+                        }
+                    });
+                    if(cv) target=cv.mesh.position;
+                }
+            } else if(n.type==='npc'){
+                if(isWanted && !isPeace){
+                    n.mesh.position.x += (Math.random()-0.5)*0.02;
+                    n.mesh.position.z += (Math.random()-0.5)*0.02;
+                }
+            }
+
+            if(target){
+                n.mesh.rotation.y=Math.atan2(target.x-n.mesh.position.x,target.z-n.mesh.position.z)+Math.PI;
+                const d=n.mesh.position.distanceTo(target);
+                if(d>3){ 
+                    const step=new THREE.Vector3(-Math.sin(n.mesh.rotation.y),0,-Math.cos(n.mesh.rotation.y)).multiplyScalar(0.12); 
+                    n.mesh.position.add(step); 
+                }
+                if(Date.now()>n.timer){
+                    if(n.type==='police'&&d<35){
+                        if(n.flash){n.flash.visible=true;setTimeout(()=>n.flash.visible=false,40);}
+                        if(target===camera.position) playerHP-=12;
+                        else {const v=npcs.find(x=>x.mesh.position===target);if(v&&!v.dead){v.hp-=15;createBlood(v.mesh.position);if(v.hp<=0)killNPC(v);}}
+                        n.timer=Date.now()+500;
+                    }
+                    if(n.type==='zombie'&&d<3){
+                        if(target===camera.position && !isZombieMode) playerHP-=10;
+                        else if(target===camera.position && isZombieMode) {}
+                        else {
+                            const v=npcs.find(x=>x.mesh.position===target);
+                            if(v&&!v.dead){
+                                v.hp-=25; createBlood(v.mesh.position);
+                                if(v.hp<=0){
+                                    if((v.type==='npc'||v.type==='police') && Math.random()<0.5){
+                                        infectNPC(v);
+                                    } else {
+                                        killNPC(v);
+                                    }
+                                }
+                            }
+                        }
+                        n.timer=Date.now()+300;
+                    }
+                }
+            }
+        });
+
+        projectiles.forEach((p,i)=>{
+            p.m.position.add(p.v); p.life--;
+            if(p.isFire) p.m.scale.multiplyScalar(0.99);
+            if(p.isRocket&&Math.random()<0.3) createBlood(p.m.position,1,0x888888);
+            if(p.isRocket&&p.life<=0) triggerExplosion(p.m.position,p.owner);
+            if(p.m.position.distanceTo(camera.position)<2.5&&!isPeace&&p.owner!=='player'){
+                playerHP -= 15;
+                p.life=0;
+                if(p.isRocket) triggerExplosion(p.m.position,p.owner);
+            }
+            npcs.forEach(n=>{
+                if(!n.dead&&n!==p.owner){
+                    if(p.m.position.distanceTo(n.mesh.position)<2){
+                        p.life=0;
+                        if(p.isImpulse){
+                            dominateNPC(n);
+                        } else if(p.isRocket) triggerExplosion(p.m.position,p.owner);
+                        else {
+                            n.hp-=p.isFire?75:51; createBlood(n.mesh.position);
+                            if(p.owner==='player'&&n.type!=='zombie'){isWanted=true;document.getElementById('vignette').style.opacity=1;}
+                            if(n.hp<=0) killNPC(n);
+                        }
+                    }
+                }
+            });
+            if(p.life<=0){scene.remove(p.m);projectiles.splice(i,1);}
+        });
+
+        explosions.forEach((exp,i)=>{
+            exp.mesh.scale.addScalar(exp.speed); exp.mesh.material.opacity-=0.05;
+            if(exp.mesh.material.opacity<=0){scene.remove(exp.mesh);explosions.splice(i,1);}
+        });
+
+        blood.forEach((b,i)=>{b.m.position.add(b.v);b.v.y-=0.006;b.l--;if(b.l<=0){scene.remove(b.m);blood.splice(i,1);}});
+
+        // Boss mode: HP bar max is 300 instead of 100
+        const maxHP = isBossMode ? 300 : 100;
+        document.getElementById('hp-bar').style.width=Math.max(0,(playerHP/maxHP)*100)+"%";
+        if(isBossMode && playerHP > 300) playerHP = 300;
+        if(playerHP<=0){document.getElementById('death-screen').style.display='flex';setTimeout(()=>location.reload(),2500);}
+        renderer.render(scene,camera);
+    }
+
+    function triggerExplosion(pos,owner){
+        const mesh=new THREE.Mesh(new THREE.SphereGeometry(1.5,16,16),new THREE.MeshBasicMaterial({color:0xffaa00,transparent:true,opacity:0.9}));
+        mesh.position.copy(pos); scene.add(mesh); explosions.push({mesh,speed:0.4});
+        for(let i=0;i<15;i++){
+            const m=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.3,0.3),new THREE.MeshBasicMaterial({color:0x555555}));
+            m.position.copy(pos).add(new THREE.Vector3((Math.random()-0.5)*3,(Math.random()-0.5)*3,(Math.random()-0.5)*3));
+            scene.add(m); blood.push({m,v:new THREE.Vector3((Math.random()-0.5)*0.3,0.15,(Math.random()-0.5)*0.3),l:40});
+        }
+        const expR=14;
+        npcs.forEach(n=>{
+            if(!n.dead){
+                const dist=n.mesh.position.distanceTo(pos);
+                if(dist<expR){
+                    n.hp-=Math.round((1-dist/expR)*400);
+                    const pd=new THREE.Vector3().copy(n.mesh.position).sub(pos).normalize();
+                    const force=(1-dist/expR)*0.6;
+                    n.vx=(n.vx||0)+pd.x*force;n.vy=(n.vy||0)+pd.y*force+0.3;n.vz=(n.vz||0)+pd.z*force;
+                    createBlood(n.mesh.position,10);
+                    if(owner==='player'&&n.type!=='zombie'){isWanted=true;document.getElementById('vignette').style.opacity=1;}
+                    if(n.hp<=0) killNPC(n);
+                }
+            } else {
+                const dist=n.mesh.position.distanceTo(pos);
+                if(dist<expR){const pd=new THREE.Vector3().copy(n.mesh.position).sub(pos).normalize();const force2=(1-dist/expR)*0.5;n.vx=(n.vx||0)+pd.x*force2;n.vy=(n.vy||0)+pd.y*force2+0.25;n.vz=(n.vz||0)+pd.z*force2;}
+            }
+        });
+        const pd=camera.position.distanceTo(pos);
+        if(pd<expR&&!isPeace) playerHP-=Math.round((1-pd/expR)*85);
+    }
+
+    function killNPC(n){
+        if(n.dead) return;
+        n.dead=true;
+        n.mesh.rotation.x=Math.PI/2;
+        // Keep NPC at current height or minimum floor level, never below ground
+        const deadFloor = 0.3 * n.s;
+        if(n.mesh.position.y < deadFloor) n.mesh.position.y = deadFloor;
+        let dropType=n.type=='police'?'pistol':null;
+        if(dropType && !isZombieMode && Date.now() > weaponBlockedUntil){
+            const drop=createWeaponMesh(dropType);
+            drop.position.copy(n.mesh.position); drop.position.y=0.5;
+            scene.add(drop); droppedItems.push({mesh:drop,type:dropType});
+        }
+    }
+
+    function infectNPC(n) {
+        if(n.dead || n.type==='zombie') return;
+        n.infected = true;
+
+        n.mesh.traverse(child => {
+            if(child.isMesh && child.material) {
+                child.material = child.material.clone();
+                child.material.color.set(0x33aa33);
+            }
+        });
+
+        setTimeout(() => {
+            if(n.dead) return;
+
+            const pos = n.mesh.position.clone();
+            const rotY = n.mesh.rotation.y;
+            scene.remove(n.mesh);
+
+            const g = new THREE.Group();
+            const size = 1.0;
+            const bodyMat = new THREE.MeshStandardMaterial({color: 0x224422});
+            const headMat  = new THREE.MeshStandardMaterial({color: 0x99cc88});
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.6,1.2,0.4), bodyMat);
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.4,0.4,0.4), headMat);
+            head.position.y = 0.8;
+            g.add(body, head);
+
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.05), new THREE.MeshBasicMaterial({color:0x00ff00}));
+            const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.05), new THREE.MeshBasicMaterial({color:0x00ff00}));
+            eyeL.position.set(-0.08, 0.83, 0.21); eyeR.position.set(0.08, 0.83, 0.21);
+            g.add(eyeL, eyeR);
+
+            g.scale.set(size, size, size);
+            g.position.copy(pos);
+            g.rotation.y = rotY;
+            scene.add(g);
+
+            n.mesh = g;
+            n.type = 'zombie';
+            n.hp = 100;
+            n.s = size;
+            n.infected = false;
+            n.dead = false;
+
+            zombieKills++;
+            const msg = document.getElementById('loot-msg');
+            msg.innerText = '🧟 ЗАРАЖЕНО: ' + zombieKills;
+            msg.style.color = '#44ff44';
+            msg.style.display = 'block';
+            setTimeout(() => msg.style.display = 'none', 1800);
+        }, 2000);
+    }
+
+    function createBlood(p,count=5,color=0xaa0000){
+        for(let i=0;i<count;i++){
+            const m=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.15,0.15),new THREE.MeshBasicMaterial({color}));
+            m.position.copy(p); scene.add(m);
+            blood.push({m,v:new THREE.Vector3((Math.random()-0.5)*0.2,0.1,(Math.random()-0.5)*0.2),l:60});
+        }
+    }
+
+    function setupControls(){
+        const jb=document.getElementById('joy-bg'),js=document.getElementById('joy-stick');
+        let sj={x:0,y:0},lx,ly;
+        window.addEventListener('touchstart',e=>{
+            if(document.getElementById('chat-input')===document.activeElement) return;
+            for(let t of e.changedTouches){
+                if(t.clientX<window.innerWidth/2){sj={x:t.clientX,y:t.clientY};jb.style.display='block';jb.style.left=sj.x+'px';jb.style.top=sj.y+'px';}
+                else{lx=t.clientX;ly=t.clientY;}
+            }
+        },{passive:false});
+        window.addEventListener('touchmove',e=>{
+            if(document.getElementById('chat-input')===document.activeElement) return;
+            for(let t of e.changedTouches){
+                if(t.clientX<window.innerWidth/2){
+                    const dx=t.clientX-sj.x,dy=t.clientY-sj.y,d=Math.min(Math.sqrt(dx*dx+dy*dy),35),a=Math.atan2(dy,dx);
+                    js.style.transform=`translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px)`;
+                    moveF=-Math.sin(a)*(d/35);moveR=Math.cos(a)*(d/35);
+                }else if(lx!==undefined){yaw-=(t.clientX-lx)*0.005;pitch-=(t.clientY-ly)*0.005;lx=t.clientX;ly=t.clientY;}
+            }
+        },{passive:false});
+        window.addEventListener('touchend',()=>{moveF=0;moveR=0;jb.style.display='none';lx=undefined;});
+        document.getElementById('fire-btn').onclick=shoot;
+        document.getElementById('spawn-btn').onclick=()=>{const m=document.getElementById('spawn-menu');m.style.display=m.style.display==='flex'?'none':'flex';};
+        document.getElementById('peace-btn').onclick=()=>{isPeace=!isPeace;document.getElementById('peace-btn').innerText=isPeace?"ИГНОР: ВКЛ":"ИГНОР: ВЫКЛ";if(isPeace){isWanted=false;document.getElementById('vignette').style.opacity=0;}};
+        document.getElementById('fly-btn').onclick=()=>{isFly=!isFly;document.getElementById('fly-btn').innerText=isFly?"ПОЛЁТ: ВКЛ":"ПОЛЁТ: ВЫКЛ";document.getElementById('fly-btn').style.background=isFly?"rgba(0,200,255,0.6)":"rgba(0,150,255,0.3)";};
+        document.getElementById('drive-btn').onclick=()=>{if(inCar){inCar=null;playerGun.visible=true;}else{let near=cars.find(c=>c.position.distanceTo(camera.position)<5);if(near){inCar=near;playerGun.visible=false;isFly=false;}}};
+        document.getElementById('weapon-btn').onclick=()=>{
+            if(Date.now() < weaponBlockedUntil) {
+                const msg=document.getElementById('loot-msg');
+                msg.innerText="ОРУЖИЕ ЗАБЛОКИРОВАНО!"; msg.style.color='#ff2222'; msg.style.display='block';
+                setTimeout(()=>msg.style.display='none',1500);
+                return;
+            }
+            const m=document.getElementById('weapon-menu');m.style.display=m.style.display==='flex'?'none':'flex';
+        };
+    }
+
+    function switchWeapon(type){
+        if(isZombieMode || Date.now() < weaponBlockedUntil) return;
+        if(type==='flamethrower'&&!hasFlamethrower) return;
+        if(type==='bazooka'&&!hasBazooka) return;
+        currentWeapon=type; updatePlayerWeapon();
+        document.getElementById('weapon-menu').style.display='none';
+        const msg=document.getElementById('loot-msg');
+        const names={pistol:'ПИСТОЛЕТ',flamethrower:'ОГНЕМЁТ',shotgun:'ДРОБОВИК',rifle:'АВТОМАТ',bazooka:'💥 БАЗУКА'};
+        msg.innerText="ВЫБРАНО: "+names[type]; msg.style.color='yellow'; msg.style.display='block';
+        setTimeout(()=>msg.style.display='none',1500);
+    }
+
+    function shootImpulse() {
+        if(!impulseReady) return;
+        impulseReady = false;
+        impulseTimer = 5000; // 5 sec cooldown
+        const icd = document.getElementById('impulse-cooldown');
+        icd.style.opacity = '0.4';
+
+        const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+        const orb = new THREE.Mesh(
+            new THREE.SphereGeometry(0.22, 10, 10),
+            new THREE.MeshBasicMaterial({color: 0xffaa00, transparent: true, opacity: 0.9})
+        );
+        orb.position.copy(camera.position).add(dir.clone().multiplyScalar(1.5));
+        projectiles.push({m: orb, v: dir.multiplyScalar(1.0), life: 120, isImpulse: true, owner: 'player'});
+        scene.add(orb);
+
+        // Flash muzzle
+        if(gunMuzzleFlash){ gunMuzzleFlash.visible=true; setTimeout(()=>gunMuzzleFlash.visible=false,80); }
+
+        // Cooldown countdown
+        let remaining = 5;
+        const countdown = setInterval(() => {
+            remaining--;
+            if(remaining <= 0){
+                clearInterval(countdown);
+                impulseReady = true;
+                icd.style.opacity = '1';
+                icd.innerText = 'ИМПУЛЬС';
+            } else {
+                icd.innerText = remaining + 'с';
+            }
+        }, 1000);
+    }
+
+    function dominateNPC(n) {
+        if(n.dead || n.isMinion) return;
+
+        // Domination chance by type:
+        // zombie: 80% (already feral, easy to redirect)
+        // police: 45% (trained, resists)
+        // npc (civilian): 25% (weak-willed but unpredictable)
+        const chances = { zombie: 0.20, police: 0.50, npc: 0.85 };
+        const roll = Math.random();
+        const chance = chances[n.type] || 0.3;
+
+        if(roll > chance) {
+            // Resisted — flinch and get angry
+            createBlood(n.mesh.position, 3, 0xffaa00);
+            const msg = document.getElementById('loot-msg');
+            msg.innerText = '❌ СОПРОТИВЛЯЕТСЯ'; msg.style.color = '#ff6600'; msg.style.display = 'block';
+            setTimeout(() => msg.style.display = 'none', 1200);
+            // Make them attack player harder
+            n.hp -= 5;
+            return;
+        }
+
+        // Dominated!
+        n.isMinion = true;
+        n.type_original = n.type;
+
+        // Visual: golden tint
+        n.mesh.traverse(child => {
+            if(child.isMesh && child.material) {
+                child.material = child.material.clone();
+                child.material.color.set(0xcc8800);
+                child.material.emissive = new THREE.Color(0x331100);
+            }
+        });
+
+        // Golden eyes
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.06), new THREE.MeshBasicMaterial({color:0xffdd00}));
+        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.06), new THREE.MeshBasicMaterial({color:0xffdd00}));
+        eyeL.position.set(-0.08, 0.83, 0.21); eyeR.position.set(0.08, 0.83, 0.21);
+        n.mesh.add(eyeL, eyeR);
+
+        const names = { zombie: 'ЗОМБИ', police: 'ПОЛИЦЕЙСКИЙ', npc: 'ПРОСТОЛЮДИН' };
+        const msg = document.getElementById('loot-msg');
+        msg.innerText = '👑 ПОДЧИНЁН: ' + (names[n.type] || 'НПС');
+        msg.style.color = '#ffcc00'; msg.style.display = 'block';
+        setTimeout(() => msg.style.display = 'none', 1800);
+    }
+
+    function shoot(){
+        if(inCar||playerHP<=0) return;
+        // Boss mode: ОГОНЬ shoots impulse
+        if(isBossMode){
+            shootImpulse();
+            return;
+        }
+        if(currentWeapon==='fists'){
+            if(playerGun){
+                playerGun.position.z = -0.3;
+                setTimeout(()=>{ if(playerGun) playerGun.position.z = -0.5; }, 120);
+            }
+            let closestNPC = null, closestDist = 4.5;
+            npcs.forEach(n=>{
+                if(!n.dead && n.type!=='zombie'){
+                    const d = n.mesh.position.distanceTo(camera.position);
+                    if(d < closestDist){ closestDist=d; closestNPC=n; }
+                }
+            });
+            if(closestNPC){
+                closestNPC.hp -= 25;
+                createBlood(closestNPC.mesh.position);
+                const kb = new THREE.Vector3().subVectors(closestNPC.mesh.position, camera.position).normalize();
+                closestNPC.vx = (closestNPC.vx||0) + kb.x*0.15;
+                closestNPC.vy = (closestNPC.vy||0) + 0.1;
+                closestNPC.vz = (closestNPC.vz||0) + kb.z*0.15;
+                if(closestNPC.hp<=0){
+                    if(isZombieMode && (closestNPC.type==='npc'||closestNPC.type==='police') && Math.random()<0.5){
+                        infectNPC(closestNPC);
+                    } else {
+                        killNPC(closestNPC);
+                    }
+                }
+            } else {
+                const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(0,0),camera);
+                const hits=ray.intersectObjects(npcs.map(n=>n.mesh),true);
+                if(hits.length>0&&hits[0].distance<4.5){
+                    let o=hits[0].object;while(o.parent&&o.type!=='Group')o=o.parent;
+                    const n=npcs.find(x=>x.mesh===o);
+                    if(n&&!n.dead){ n.hp-=25; createBlood(hits[0].point); if(n.hp<=0)killNPC(n); }
+                }
+            }
+            return;
+        }
+        gunMuzzleFlash.visible=true;setTimeout(()=>gunMuzzleFlash.visible=false,50);
+        if(currentWeapon==='bazooka'){
+            const dir=new THREE.Vector3();camera.getWorldDirection(dir);
+            const p=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,0.4),new THREE.MeshBasicMaterial({color:0x222222}));
+            p.rotation.x=camera.rotation.x+Math.PI/2;p.rotation.y=camera.rotation.y;
+            p.position.copy(camera.position).add(dir.clone().multiplyScalar(1.5));
+            projectiles.push({m:p,v:dir.multiplyScalar(1.2),life:100,isRocket:true,owner:'player'});
+            scene.add(p);return;
+        }
+        if(currentWeapon==='flamethrower'){
+            const dir=new THREE.Vector3();camera.getWorldDirection(dir);
+            const p=new THREE.Mesh(new THREE.SphereGeometry(0.8),new THREE.MeshBasicMaterial({color:0xffaa00}));
+            p.position.copy(camera.position).add(dir.clone().multiplyScalar(1.5));
+            projectiles.push({m:p,v:dir.multiplyScalar(0.9),life:80,isFire:true,owner:'player'});
+            scene.add(p);return;
+        }
+        if(currentWeapon==='shotgun'){
+            for(let i=0;i<5;i++){
+                const ray=new THREE.Raycaster();
+                ray.setFromCamera(new THREE.Vector2((Math.random()-0.5)*0.15,(Math.random()-0.5)*0.15),camera);
+                const hits=ray.intersectObjects(npcs.map(n=>n.mesh),true);
+                if(hits.length>0){let o=hits[0].object;while(o.parent&&o.type!=='Group')o=o.parent;const n=npcs.find(x=>x.mesh===o);if(n&&!n.dead){n.hp-=7;createBlood(hits[0].point);if(n.type!=='zombie'){isWanted=true;document.getElementById('vignette').style.opacity=1;}if(n.hp<=0)killNPC(n);}}
+            }return;
+        }
+        if(currentWeapon==='rifle'){
+            for(let i=0;i<3;i++)setTimeout(()=>{
+                const ray=new THREE.Raycaster();
+                ray.setFromCamera(new THREE.Vector2((Math.random()-0.5)*0.05,(Math.random()-0.5)*0.05),camera);
+                const hits=ray.intersectObjects(npcs.map(n=>n.mesh),true);
+                if(hits.length>0){let o=hits[0].object;while(o.parent&&o.type!=='Group')o=o.parent;const n=npcs.find(x=>x.mesh===o);if(n&&!n.dead){n.hp-=9;createBlood(hits[0].point);if(n.type!=='zombie'){isWanted=true;document.getElementById('vignette').style.opacity=1;}if(n.hp<=0)killNPC(n);}}
+            },i*80);
+            return;
+        }
+        const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(0,0),camera);
+        const hits=ray.intersectObjects(npcs.map(n=>n.mesh),true);
+        if(hits.length>0){let o=hits[0].object;while(o.parent&&o.type!=='Group')o=o.parent;const n=npcs.find(x=>x.mesh===o);if(n&&!n.dead){n.hp-=17;createBlood(hits[0].point);if(n.type!=='zombie'){isWanted=true;document.getElementById('vignette').style.opacity=1;}if(n.hp<=0)killNPC(n);}}
+    }
+</script>
+</body>
+</html>
